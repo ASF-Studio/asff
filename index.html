@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>تنبيه</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#14532d">
+<style>
+body{font-family:sans-serif;margin:0;text-align:center;background:#fff;color:#14532d;min-height:100vh}
+.screen{display:none;padding:20px}
+.show{display:block}
+.wrap{position:relative;width:260px;height:260px;margin:30px auto}
+.circle{position:absolute;inset:30px;border-radius:50%;background:#14532d;color:#fff;display:flex;align-items:center;justify-content:center;font-size:22px;cursor:pointer;user-select:none}
+.circle::before{content:"";position:absolute;inset:8px;border:3px dashed #fff;border-radius:50%;animation:spin 6s linear infinite;pointer-events:none}
+@keyframes spin{to{transform:rotate(360deg)}}
+.ray{position:absolute;left:50%;top:0;width:3px;height:22px;background:#14532d;transform-origin:50% 130px}
+.big{width:min(94vw,440px);height:min(94vw,440px);border:none;margin:30px auto;display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:10px;box-sizing:border-box}
+.big div{border-radius:8px;font-weight:bold;background:#14532d;color:#fff;border:2px solid #14532d;display:flex;align-items:center;justify-content:center;cursor:pointer;font-size:24px}
+.big div:active{opacity:.7}
+input,button{font-size:18px;padding:10px;margin:6px;border:2px solid #14532d;border-radius:8px;background:#fff;color:#14532d}
+</style>
+</head>
+<body>
+
+<div id="s_home" class="screen show">
+  <h2>تنبيه</h2>
+  <div class="big">
+    <div onclick="openSec('tarbawi','التميز التربوي')">التميز التربوي</div>
+    <div onclick="openSec('app','اشعارات التطبيق')">اشعارات التطبيق</div>
+    <div onclick="openSec('custom','مخصص')">مخصص</div>
+    <div onclick="openSec('news','الاخبار')">الاخبار</div>
+  </div>
+</div>
+
+<div id="s_sec" class="screen">
+  <button onclick="show('s_home')">رجوع</button>
+  <h2 id="sec_title"></h2>
+  <div class="wrap" id="w1"></div>
+  <div id="custom_box" style="display:none">
+    <input id="c_text" placeholder="اكتب الرسالة"><br>
+    <input id="c_min" type="number" placeholder="بعد كم دقيقة"><br>
+    <button onclick="saveCustom()">ارسل لي</button>
+    <p id="c_msg"></p>
+  </div>
+</div>
+
+<script>
+const API='https://cursiwpgzaisednzpjsi.supabase.co/rest/v1/';
+const KEY='sb_publishable_hZ653h1LL_jnaHMLRw1-ng_vsSyQs57';
+const VAPID='BAVsQ6HdtpUYIyH7xuWwYVBLpk0WkyEOeKa55DeIpgH6VsRkYEM4BT3TB88NJLJvEuFPCvGJaAc554HIxoax0vQ';
+const H={apikey:KEY,Authorization:'Bearer '+KEY,'Content-Type':'application/json'};
+let section=null;
+
+function show(id){document.querySelectorAll('.screen').forEach(s=>s.classList.remove('show'));document.getElementById(id).classList.add('show')}
+function secs(){try{return JSON.parse(localStorage.secs||'[]')}catch(e){return []}}
+
+function build(box,label,onclick){
+  box.innerHTML='<div class="circle">'+label+'</div>';
+  box.firstChild.onclick=onclick;
+}
+function setOn(box){
+  const c=box.querySelector('.circle');
+  c.textContent='الاشعارات مفعلة';
+  if(!box.querySelector('.ray')){
+    for(let i=0;i<12;i++){
+      const r=document.createElement('div');
+      r.className='ray';
+      r.style.transform='rotate('+(i*30)+'deg)';
+      box.appendChild(r);
+    }
+  }
+}
+function u8(b){
+  const p='='.repeat((4-b.length%4)%4);
+  const s=atob((b+p).replace(/-/g,'+').replace(/_/g,'/'));
+  return Uint8Array.from([...s].map(c=>c.charCodeAt(0)));
+}
+
+async function enable(sec){
+  if(!('serviceWorker' in navigator)||!('PushManager' in window)){alert('المتصفح لا يدعم الاشعارات (في ايفون اضف الموقع للشاشة الرئيسية)');return false}
+  if(await Notification.requestPermission()!=='granted'){alert('لازم تسمح بالاشعارات');return false}
+  try{
+    const reg=await navigator.serviceWorker.register('sw.js');
+    await navigator.serviceWorker.ready;
+    const sub=(await reg.pushManager.getSubscription())||await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:u8(VAPID)});
+    const j=sub.toJSON();
+    const list=secs();
+    if(sec&&!list.includes(sec))list.push(sec);
+    localStorage.secs=JSON.stringify(list);
+    const r=await fetch(API+'devices?on_conflict=endpoint',{method:'POST',headers:{...H,Prefer:'resolution=merge-duplicates'},body:JSON.stringify({endpoint:j.endpoint,p256dh:j.keys.p256dh,auth:j.keys.auth,sections:list})});
+    if(!r.ok){alert('فشل الحفظ');return false}
+    return true;
+  }catch(e){alert('خطأ: '+e.message);return false}
+}
+
+function openSec(key,name){
+  section=key;
+  localStorage.last=JSON.stringify({k:key,n:name});
+  document.getElementById('sec_title').textContent=name;
+  document.getElementById('custom_box').style.display=key==='custom'?'block':'none';
+  const box=document.getElementById('w1');
+  build(box,'فعل اشعارات',async()=>{if(await enable(key))setOn(box)});
+  if(secs().includes(key))setOn(box);
+  show('s_sec');
+}
+
+async function saveCustom(){
+  const text=document.getElementById('c_text').value.trim();
+  const min=parseFloat(document.getElementById('c_min').value);
+  const msg=document.getElementById('c_msg');
+  if(!text||!min){msg.textContent='اكتب الرسالة والمدة';return}
+  if(!secs().includes('custom')){msg.textContent='فعل الاشعارات اول';return}
+  try{
+    const reg=await navigator.serviceWorker.ready;
+    const sub=await reg.pushManager.getSubscription();
+    if(!sub){msg.textContent='فعل الاشعارات اول';return}
+    const r=await fetch(API+'reminders',{method:'POST',headers:H,body:JSON.stringify({endpoint:sub.endpoint,body:text,send_at:new Date(Date.now()+min*60000).toISOString()})});
+    msg.textContent=r.ok?'تم، بيوصلك بعد '+min+' دقيقة':'فشل الحفظ';
+  }catch(e){msg.textContent='خطأ: '+e.message}
+}
+</script>
+</body>
+</html>
