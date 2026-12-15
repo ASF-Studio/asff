@@ -91,8 +91,8 @@ async function enable(sec){
     const list=secs();
     if(sec&&!list.includes(sec))list.push(sec);
     localStorage.secs=JSON.stringify(list);
-    const r=await fetch(API+'devices?on_conflict=endpoint',{method:'POST',headers:{...H,Prefer:'resolution=merge-duplicates'},body:JSON.stringify({endpoint:j.endpoint,p256dh:j.keys.p256dh,auth:j.keys.auth,sections:list})});
-    if(!r.ok){alert('فشل الحفظ');return false}
+    const r=await fetch(API+'rpc/register_device',{method:'POST',headers:H,body:JSON.stringify({p_endpoint:j.endpoint,p_p256dh:j.keys.p256dh,p_auth:j.keys.auth,p_sections:list})});
+    if(!r.ok){alert('فشل الحفظ: '+r.status+' '+(await r.text()));return false}
     return true;
   }catch(e){alert('خطأ: '+e.message);return false}
 }
