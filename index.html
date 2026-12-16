@@ -81,6 +81,10 @@ let section=null;
 function show(id){document.querySelectorAll('.screen').forEach(s=>s.classList.remove('show'));document.getElementById(id).classList.add('show')}
 function secs(){try{return JSON.parse(localStorage.secs||'[]')}catch(e){return []}}
 
+function showErr(msg){
+  alert('خطأ: ' + msg);
+}
+
 function build(box,label,onclick){
   box.innerHTML='<div class="circle">'+label+'</div>';
   box.firstChild.onclick=onclick;
@@ -98,30 +102,63 @@ function setOn(box){
   }
 }
 function u8(b){
-  const p='='.repeat((4-b.length%4)%4);
-  const s=atob((b+p).replace(/-/g,'+').replace(/_/g,'/'));
-  return Uint8Array.from([...s].map(c=>c.charCodeAt(0)));
+  const clean=String(b||'').trim();
+  const p='='.repeat((4-clean.length%4)%4);
+  const s=atob((clean+p).replace(/-/g,'+').replace(/_/g,'/'));
+  const arr=Uint8Array.from([...s].map(c=>c.charCodeAt(0)));
+  if(arr.length!==65){
+    throw new Error('Invalid VAPID key length ('+arr.length+')');
+  }
+  return arr;
 }
 
 async function enable(sec){
-  if(!('serviceWorker' in navigator)||!('PushManager' in window)){alert('المتصفح لا يدعم الاشعارات (في ايفون اضف الموقع للشاشة الرئيسية)');return false}
-  if(await Notification.requestPermission()!=='granted'){alert('لازم تسمح بالاشعارات');return false}
+  if(!('serviceWorker' in navigator)||!('PushManager' in window)){
+    showErr('المتصفح لا يدعم الاشعارات (في ايفون اضف الموقع للشاشة الرئيسية)');
+    return false;
+  }
+  const perm=await Notification.requestPermission();
+  if(perm!=='granted'){
+    showErr('لازم تسمح بالاشعارات');
+    return false;
+  }
   try{
     const reg=await navigator.serviceWorker.register('sw.js');
     await navigator.serviceWorker.ready;
-    const sub=(await reg.pushManager.getSubscription())||await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:u8(VAPID)});
+    const keyBytes=u8(VAPID);
+    let sub=await reg.pushManager.getSubscription();
+    if(!sub){
+      sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:keyBytes});
+    }
     const j=sub.toJSON();
     const list=secs();
     if(sec&&!list.includes(sec))list.push(sec);
     localStorage.secs=JSON.stringify(list);
-    const r=await fetch(API+'rpc/register_device',{method:'POST',headers:H,body:JSON.stringify({p_endpoint:j.endpoint,p_p256dh:j.keys.p256dh,p_auth:j.keys.auth,p_sections:list})});
-    if(!r.ok){alert('فشل الحفظ: '+r.status+' '+(await r.text()));return false}
+    const r=await fetch(API+'rpc/register_device',{
+      method:'POST',
+      headers:H,
+      body:JSON.stringify({
+        p_endpoint:j.endpoint,
+        p_p256dh:j.keys.p256dh,
+        p_auth:j.keys.auth,
+        p_sections:list
+      })
+    });
+    if(!r.ok){
+      showErr('فشل الحفظ: '+r.status+' '+(await r.text()));
+      return false;
+    }
     fetch('https://cursiwpgzaisednzpjsi.supabase.co/functions/v1/send-push',{
-      method:'POST',headers:{'Content-Type':'application/json'},
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
       body:JSON.stringify({action:'welcome',endpoint:j.endpoint,sections:list})
     }).catch(()=>{});
     return true;
-  }catch(e){alert('خطأ: '+e.message);return false}
+  }catch(e){
+    console.error('Enable push failed:', e);
+    showErr('تعذر تسجيل خدمة الإشعارات [' + (e?.message || 'push service error') + ']');
+    return false;
+  }
 }
 
 function openSec(key,name){
@@ -145,9 +182,20 @@ async function saveCustom(){
     const reg=await navigator.serviceWorker.ready;
     const sub=await reg.pushManager.getSubscription();
     if(!sub){msg.textContent='فعل الاشعارات اول';return}
-    const r=await fetch(API+'reminders',{method:'POST',headers:H,body:JSON.stringify({endpoint:sub.endpoint,body:text,send_at:new Date(Date.now()+min*60000).toISOString()})});
+    const r=await fetch(API+'reminders',{
+      method:'POST',
+      headers:H,
+      body:JSON.stringify({
+        endpoint:sub.endpoint,
+        body:text,
+        send_at:new Date(Date.now()+min*60000).toISOString()
+      })
+    });
     msg.textContent=r.ok?'تم، بيوصلك بعد '+min+' دقيقة':'فشل الحفظ';
-  }catch(e){msg.textContent='خطأ: '+e.message}
+  }catch(e){
+    console.error('Save custom reminder failed:', e);
+    msg.textContent='خطأ: '+(e?.message || 'فشل الحفظ');
+  }
 }
 </script>
 </body>
