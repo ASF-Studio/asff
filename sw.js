@@ -3,14 +3,26 @@ self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 
 self.addEventListener('push', e => {
   let d = {};
-  try { d = e.data.json(); } catch (_) { d = { title: 'تنبيه', body: e.data ? e.data.text() : '' }; }
-  e.waitUntil(self.registration.showNotification(d.title || 'تنبيه', {
+  if (e.data) {
+    try {
+      d = e.data.json();
+    } catch (_) {
+      d = { title: 'تنبيه', body: e.data.text() };
+    }
+  }
+
+  const title = d.title || 'تنبيه';
+  const opts = {
     body: d.body || '',
     icon: 'icon.png',
     badge: 'icon.png',
     dir: 'rtl',
-    lang: 'ar'
-  }));
+    lang: 'ar',
+    renotify: true,
+    tag: d.tag || ('push-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7)),
+  };
+
+  e.waitUntil(self.registration.showNotification(title, opts));
 });
 
 self.addEventListener('notificationclick', e => {
